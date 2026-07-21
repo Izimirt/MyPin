@@ -2,40 +2,63 @@
 
 MyPin* MyPin::faderCurrentPtr = nullptr;
 
-void MyPin::SetFader(fader_t** ptrSet, uint16_t fadeTime_ms, uint8_t onBright, uint8_t offBright)
+void MyPin::SetFader(fader_t* set, uint32_t fade_time_ms, uint8_t on_bright, uint8_t off_bright)
 {
-    if (*ptrSet == nullptr)
-        *ptrSet = new fader_t {};
+    if (set == nullptr)
+        return;
 
-    (*ptrSet)->onBright = onBright;
-    (*ptrSet)->offBright = offBright;
-    (*ptrSet)->fadeTime_ms = fadeTime_ms;
-    if (onBright == offBright)
-        (*ptrSet)->period_ms = 0;
-    else
-        (*ptrSet)->period_ms = fadeTime_ms / abs(onBright - offBright);
-}
-
-void MyPin::StartFader(fader_t* set)
-{
-    if (set != nullptr)
-        modePtr = set;
-}
-
-void MyPin::StartFaderAll(fader_t* set)
-{
-    MyPin* ptr = currentPtr;
-    
-    while(ptr != nullptr)
+    set->on_bright = on_bright;
+    set->off_bright = off_bright;
+    if (on_bright <= off_bright)
     {
+        on_bright = off_bright;
+        set->step_time_us = 0;
+        set->bright_step = 0;
+    }
+    else
+    {
+        uint16_t delta_bright = on_bright - off_bright;
+        set->bright_step = (_task_delay_ms * delta_bright + (fade_time_ms - 1)) / fade_time_ms; //  round up
+
+        if (set->bright_step > delta_bright)
+            set->bright_step = delta_bright;
+
+        set->step_time_us = (fade_time_ms * set->bright_step * 1000UL) / delta_bright;
+    }
+}
+
+void MyPin::StartFader(const fader_t& set)
+{
+    portENTER_CRITICAL(&_mux);
+    _pending_fader = set;
+    _has_new_fader = true;
+    _fader_flag = true;
+    portEXIT_CRITICAL(&_mux);
+}
+
+void MyPin::StartFaderAll(const fader_t& set)
+{
+    MyPin* ptr = faderCurrentPtr;
+    while(ptr != nullptr) {
         ptr->StartFader(set);
-        ptr = ptr->ptrOnOther;
+        ptr = ptr->faderPtrOnOther;
     }
 }
 
 void MyPin::StopFader()
 {
-    modePtr = nullptr;
+    portENTER_CRITICAL(&_mux);
+    _fader_flag = false;
+    portEXIT_CRITICAL(&_mux);
+}
+
+void MyPin::StopFaderAll()
+{
+    MyPin* ptr = faderCurrentPtr;
+    while(ptr != nullptr) {
+        ptr->StopFader();
+        ptr = ptr->faderPtrOnOther;
+    }
 }
 
 void MyPin::EnableFader()
@@ -47,64 +70,74 @@ void MyPin::EnableFader()
 void MyPin::EnableFaderAll()
 {
     MyPin* ptr = currentPtr;
-
-    while(ptr != nullptr)
-    {
+    while(ptr != nullptr) {
         ptr->EnableFader();
         ptr = ptr->ptrOnOther;
     }
 }
 
-void MyPin::FaderHandler()
+void MyPin::_FaderHandler()
 {
-    uint32_t ms = millis();
-
+    int64_t us = esp_timer_get_time();
+    
     MyPin* ptr = faderCurrentPtr;
-
-    while(ptr != nullptr)
-    {
-        if (ptr->mode == OUT)
-            ptr->InternalFaderHandler(ms);
+    while(ptr != nullptr) {
+        ptr->_FaderTick(us);
         ptr = ptr->faderPtrOnOther;
     }
 }
 
-void MyPin::InternalFaderHandler(uint32_t currentMs)
+void MyPin::_FaderTick(int64_t us)
 {
-    fader_t* ptr = nullptr;
+    bool write = false;
 
-    if (singlePtr)
-        ptr = singlePtr;
-    else if (modePtr)
-        ptr = modePtr;
-    else 
-        return;
-
-    if (ptr != prevPtr)
+    if (_has_new_fader)
     {
-        faderBright = (state ? ptr->onBright : ptr->offBright);
-        AnalogWrite(faderBright);
+        portENTER_CRITICAL(&_mux);
+        _current_fader = _pending_fader;
+        _has_new_fader = false;
+        portEXIT_CRITICAL(&_mux);
+
+        if (_fader_bright == -1)
+            _fader_bright = _fader_state ? _current_fader.on_bright : _current_fader.off_bright;
+            else if (_fader_bright > _current_fader.on_bright)
+            _fader_bright = _current_fader.on_bright;
+        else if (_fader_bright < _current_fader.off_bright)
+            _fader_bright = _current_fader.off_bright;
+
+        write = true;
     }
-    prevPtr = ptr;
-    
-    if (faderBright != (needState ? ptr->onBright : ptr->offBright))
+
+    if (_fader_flag)
     {
-        if (currentMs < faderPreviousMs)
-            faderPreviousMs = currentMs;
-        if (currentMs - faderPreviousMs >= ptr->period_ms)
+        if (_fader_state != _fader_pending_state)
         {
-            if (ptr->period_ms == 0)
-                faderBright = (needState ? ptr->onBright : ptr->offBright);
+            uint8_t target_bright = (_fader_pending_state ? _current_fader.on_bright : _current_fader.off_bright);
+            if (_fader_bright != target_bright)
+            {
+                if (_current_fader.step_time_us == 0)
+                {
+                    _fader_bright = target_bright;
+                    write = true;
+                }
+                else if (us - _fader_prev_us >= _current_fader.step_time_us)
+                {
+                    _fader_pending_state ? _fader_bright+=_current_fader.bright_step : _fader_bright-=_current_fader.bright_step;
+                    if (_fader_bright < _current_fader.off_bright)
+                        _fader_bright = _current_fader.off_bright;
+                    else if (_fader_bright > _current_fader.on_bright)
+                        _fader_bright = _current_fader.on_bright;
+                    write = true;
+                    _fader_prev_us = us;
+                }
+            }
             else
-                needState ? faderBright++ : faderBright--;
-            AnalogWrite(faderBright);
-            faderPreviousMs = currentMs;
+            {
+                _fader_state.store(_fader_pending_state.load());
+            }
         }
-    }
-    else
-    {
-        singlePtr = nullptr;
-        firstFaderBrightSet = false;
-        state = needState;
+
+        if (write)
+            WritePWM(_fader_bright);
     }
 }

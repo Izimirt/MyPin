@@ -2,23 +2,20 @@
 
 MyPin* MyPin::blinkCurrentPtr = nullptr;
 
-void MyPin::StartBlink(uint32_t changeTime_ms)
+void MyPin::StartBlink(uint32_t half_period_ms)
 {
-    if (!blinkFlag)
-    {
-        blinkFlag = true;
-        blinkStartMs = millis();
-    }
-    this->changeTime_ms = changeTime_ms;
+    _blink_half_period_us = half_period_ms * 1000UL;
+    _blink_flag = true;
+}
+
+void MyPin::StartBlinkAll(uint32_t half_period_ms)
+{
 }
 
 void MyPin::StopBlink(bool state)
 {
-    if (blinkFlag)
-    {
-        blinkFlag = false;
-        Change(state);
-    }
+    _blink_flag = false;
+    Write(state);
 }
 
 void MyPin::EnableBlink()
@@ -38,28 +35,26 @@ void MyPin::EnableBlinkAll()
     }
 }
 
-void MyPin::BlinkHandler()
+void MyPin::_BlinkHandler()
 {
-    uint32_t ms = millis();
-
+    uint64_t us = esp_timer_get_time();
     MyPin* ptr = blinkCurrentPtr;
 
     while (ptr != nullptr)
     {
-        if (ptr->mode == OUT)
-            ptr->InternalBlinkHandler(ms);
+        ptr->_BlinkTick(us);
         ptr = ptr->blinkPtrOnOther;
     }   
 }
 
-void MyPin::InternalBlinkHandler(uint32_t currentMs)
+void MyPin::_BlinkTick(int64_t us)
 {
-    if (blinkFlag)
+    if (_blink_flag)
     {
-        if (currentMs - blinkStartMs >= changeTime_ms)
+        if (us - _blink_start_us >= _blink_half_period_us)
         {
             Change();
-            blinkStartMs = currentMs;
+            _blink_start_us = us;
         } 
     }
 }

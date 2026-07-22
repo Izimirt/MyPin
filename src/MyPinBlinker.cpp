@@ -46,7 +46,7 @@ void MyPin::BlinkHandler()
 
     while (ptr != nullptr)
     {
-        if (ptr->mode == OUT)
+        if (ptr->mode == PinMode::OUT)
             ptr->InternalBlinkHandler(ms);
         ptr = ptr->blinkPtrOnOther;
     }   

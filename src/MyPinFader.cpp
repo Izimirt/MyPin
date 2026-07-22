@@ -2,10 +2,10 @@
 
 MyPin* MyPin::faderCurrentPtr = nullptr;
 
-void MyPin::SetFader(fader_t** ptrSet, uint16_t fadeTime_ms, uint8_t onBright, uint8_t offBright)
+void MyPin::SetFader(Fader** ptrSet, uint16_t fadeTime_ms, uint8_t onBright, uint8_t offBright)
 {
     if (*ptrSet == nullptr)
-        *ptrSet = new fader_t {};
+        *ptrSet = new Fader {};
 
     (*ptrSet)->onBright = onBright;
     (*ptrSet)->offBright = offBright;
@@ -16,13 +16,13 @@ void MyPin::SetFader(fader_t** ptrSet, uint16_t fadeTime_ms, uint8_t onBright, u
         (*ptrSet)->period_ms = fadeTime_ms / abs(onBright - offBright);
 }
 
-void MyPin::StartFader(fader_t* set)
+void MyPin::StartFader(Fader* set)
 {
     if (set != nullptr)
         modePtr = set;
 }
 
-void MyPin::StartFaderAll(fader_t* set)
+void MyPin::StartFaderAll(Fader* set)
 {
     MyPin* ptr = currentPtr;
     
@@ -63,7 +63,7 @@ void MyPin::FaderHandler()
 
     while(ptr != nullptr)
     {
-        if (ptr->mode == OUT)
+        if (ptr->mode == PinMode::OUT)
             ptr->InternalFaderHandler(ms);
         ptr = ptr->faderPtrOnOther;
     }
@@ -71,7 +71,7 @@ void MyPin::FaderHandler()
 
 void MyPin::InternalFaderHandler(uint32_t currentMs)
 {
-    fader_t* ptr = nullptr;
+    Fader* ptr = nullptr;
 
     if (singlePtr)
         ptr = singlePtr;

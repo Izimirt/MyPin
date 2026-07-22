@@ -2,7 +2,7 @@
 
 MyPin* MyPin::currentPtr = nullptr;
 
-MyPin::MyPin(uint16_t pin, pin_mode_t mode) : MyPin()
+MyPin::MyPin(uint16_t pin, PinMode mode) : MyPin()
 {
     SetPin(pin,mode);
 }
@@ -13,22 +13,22 @@ MyPin::MyPin()
     currentPtr = this;
 }
 
-void MyPin::SetPin(uint16_t pin, pin_mode_t mode)
+void MyPin::SetPin(uint16_t pin, PinMode mode)
 {
     this-> pin = pin;
     this-> mode = mode;
     state = needState = false;
 
-    if (mode == OUT)
+    if (mode == PinMode::OUT)
         Change(false);
-    else if (mode == IN)
+    else if (mode == PinMode::IN)
         pinMode(pin,INPUT);
-    else if (mode == IN_PULLUP)
+    else if (mode == PinMode::IN_PULLUP)
         pinMode(pin,INPUT_PULLUP);
 
     #ifdef ESP32
 
-    else if (mode == IN_PULLDOWN)
+    else if (mode == PinMode::IN_PULLDOWN)
         pinMode(pin,INPUT_PULLDOWN);
 
     #endif
@@ -39,9 +39,9 @@ void MyPin::Change()
     Change(!needState,nullptr);
 }
 
-void MyPin::Change(bool isOn, fader_t* set)
+void MyPin::Change(bool isOn, Fader* set)
 {
-    if (mode == OUT)
+    if (mode == PinMode::OUT)
     {
         if ((isOn != needState) ||                       //  common turn
             ((isOn == state) && (state != needState)))   //  turn back when changing haven't done yet
@@ -89,135 +89,135 @@ int16_t MyPin::AnalogRead()
     return analogRead(pin);
 }
 
-uint8_t MyPin::AntiRattleButton(bool signal, uint32_t shortTime, uint32_t longTime) 
+uint8_t MyPin::AntiRattleButton(DigitAR& handler, uint32_t shortTime, uint32_t longTime) 
 {
     bool reader = digitalRead(pin);
-    if (!signal)
+    if (!handler.signal)
         reader = !reader;
 
     if (reader)
     {
-        if (ready)
+        if (handler.btn_ready)
             return 0;
 
         uint32_t ms = millis();
-        if (!btnPreviousReader)
-            btnStartMs = ms;
+        if (!handler.prev_signal)
+            handler.start_signal_ms = ms;
         
-        if (ms - btnStartMs >= shortTime)
+        if (ms - handler.start_signal_ms >= shortTime)
         {
-            btnState = 1;
+            handler.btn_state = 1;
 
             if (longTime > shortTime)
             {
-                if (ms - btnStartMs >= longTime)
+                if (ms - handler.start_signal_ms >= longTime)
                 {
-                    btnState = 2;
-                    ready = true;
+                    handler.btn_state = 2;
+                    handler.btn_ready = true;
                 }
             }
             else
-                ready = true;
+                handler.btn_ready = true;
         }
     }
     else
-        ready = false;
+        handler.btn_ready = false;
 
-    btnPreviousReader = reader;
+    handler.prev_signal = reader;
 
-    if (ready || (!reader && btnState))
+    if (handler.btn_ready || (!reader && handler.btn_state))
     {
-        uint8_t bS = btnState;
-        btnState = 0;
-        return bS;
+        uint8_t s = handler.btn_state;
+        handler.btn_state = 0;
+        return s;
     }
 
     return 0;
 }
 
-uint8_t MyPin::AnalogAntiRattleButton(uint16_t minLvl, uint16_t maxLvl, uint32_t shortTime, uint32_t longTime)
+uint8_t MyPin::AnalogAntiRattleButton(AnalogAR& handler, uint32_t shortTime, uint32_t longTime)
 {
     bool goodLvl = false;
     uint16_t lvl = analogRead(pin);
-    if ((lvl >= minLvl) && (lvl <= maxLvl))
+    if ((lvl >= handler.min_lvl) && (lvl <= handler.max_lvl))
         goodLvl = true;
 
     if (goodLvl)
     {
-        if (analogReady)
+        if (handler.btn_ready)
             return 0;
 
         uint32_t ms = millis();
-        if (!btnPreviousGoodLvl)
-            btnAnalogStartMs = ms;
+        if (!handler.prev_signal)
+            handler.start_signal_ms = ms;
         
-        if (ms - btnAnalogStartMs >= shortTime)
+        if (ms - handler.start_signal_ms >= shortTime)
         {
-            btnAnalogState = 1;
+            handler.btn_state = 1;
 
             if (longTime > shortTime)
             {
-                if (ms - btnAnalogStartMs >= longTime)
+                if (ms - handler.start_signal_ms >= longTime)
                 {
-                    btnAnalogState = 2;
-                    analogReady = true;
+                    handler.btn_state = 2;
+                    handler.btn_ready = true;
                 }
             }
             else
-                analogReady = true;
+                handler.btn_ready = true;
         }
     }
     else
-        analogReady = false;
+        handler.btn_ready = false;
 
-    btnPreviousGoodLvl = goodLvl;
+    handler.prev_signal = goodLvl;
 
-    if (analogReady || (!goodLvl && btnAnalogState))
+    if (handler.btn_ready || (!goodLvl && handler.btn_state))
     {
-        uint8_t bS = btnAnalogState;
-        btnAnalogState = 0;
-        return bS;
+        uint8_t s = handler.btn_state;
+        handler.btn_state = 0;
+        return s;
     }
 
     return 0;
 }
 
-uint32_t MyPin::AntiRattleSensor(bool signal)
+uint32_t MyPin::AntiRattleSensor(DigitAR& handler)
 {
     bool reader = digitalRead(pin);
-    if (!signal)
+    if (!handler.signal)
         reader = !reader;
 
     uint32_t result = 0;
     if (reader)
     {
         uint32_t ms = millis();
-        if (!snsPreviousReader)
-            snsStartMs = ms;
+        if (!handler.prev_signal)
+            handler.start_signal_ms = ms;
 
-        result = ms - snsStartMs;
+        result = ms - handler.start_signal_ms;
     }
-    snsPreviousReader = reader;
+    handler.prev_signal = reader;
     return result;
 }
 
-uint32_t MyPin::AnalogAntiRattleSensor(uint16_t minLvl, uint16_t maxLvl)
+uint32_t MyPin::AnalogAntiRattleSensor(AnalogAR& handler)
 {
     bool goodLvl = false;
     uint16_t lvl = analogRead(pin);
-    if ((lvl >= minLvl) && (lvl <= maxLvl))
+    if ((lvl >= handler.min_lvl) && (lvl <= handler.max_lvl))
         goodLvl = true;
 
     uint32_t result = 0;
     if (goodLvl)
     {
         uint32_t ms = millis();
-        if (!snsPreviousGoodLvl)
-            snsAnalogStartMs = ms;
+        if (!handler.prev_signal)
+            handler.start_signal_ms = ms;
 
-        result = ms - snsStartMs;
+        result = ms - handler.start_signal_ms;
     }
-    snsPreviousGoodLvl = goodLvl;
+    handler.prev_signal = goodLvl;
     return result;
 }
 
